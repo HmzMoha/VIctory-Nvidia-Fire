@@ -1215,6 +1215,24 @@ mod tests {
         return float4(p * 2.0 - 1.0, 0.5, 1.0);
     }";
 
+    /// Whether `device` is on a software adapter (WARP or the Basic Render Driver).
+    fn on_software_adapter(device: &ID3D12Device) -> bool {
+        use windows::Win32::Graphics::Dxgi::{
+            CreateDXGIFactory2, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter1, IDXGIFactory4,
+        };
+        // SAFETY: plain DXGI queries about the device's own adapter.
+        unsafe {
+            let luid = device.GetAdapterLuid();
+            let Ok(factory) = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)) else {
+                return false;
+            };
+            let Ok(adapter) = factory.EnumAdapterByLuid::<IDXGIAdapter1>(luid) else {
+                return false;
+            };
+            adapter.GetDesc1().is_ok_and(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0)
+        }
+    }
+
     /// A graphics pipeline with `DepthBoundsTestEnable` loads back from the
     /// pipeline library and culls or passes fragments according to
     /// `OMSetDepthBounds` (including across a command-list cut).
@@ -1225,6 +1243,13 @@ mod tests {
         };
         if !host.depth_bounds() {
             eprintln!("no host depth bounds support; skipped");
+            return;
+        }
+        // Microsoft's software rasterizer (WARP), what a machine without a
+        // GPU such as a CI runner gets, reports depth bounds but draws the
+        // fragments anyway: the check is of the card's, not ours.
+        if on_software_adapter(&host.device) {
+            eprintln!("software adapter (WARP) does not apply depth bounds; skipped");
             return;
         }
         let Some(dxc) = dxc() else {
