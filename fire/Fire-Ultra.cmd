@@ -30,12 +30,16 @@ goto ask
 :found
 >"%SAVED%" echo %GAME_DIR%
 
-rem victory.exe: in the game folder (upstream's release), else this repository's own build.
-set "VICTORY=%GAME_DIR%\victory.exe"
+rem victory.exe, Fire's own first: beside the fire folder (the Fire release package), then this
+rem repository's own build, then the game folder (upstream's release).
+set "VICTORY=%HERE%\..\victory.exe"
 if not exist "%VICTORY%" set "VICTORY=%HERE%\..\target\release\victory.exe"
+if not exist "%VICTORY%" set "VICTORY=%GAME_DIR%\victory.exe"
 if not exist "%VICTORY%" (
   echo.
-  echo  victory.exe not found. Either download victory.exe from
+  echo  victory.exe not found. Download the VIctory Fire release from
+  echo  https://github.com/HmzMoha/VIctory-Nvidia-Fire/releases ^(victory.exe beside the fire folder^),
+  echo  or put upstream's victory.exe from
   echo  https://github.com/trustno1-coder/VIctory-NVIDIA/releases and put it in
   echo  "%GAME_DIR%", or build this repository: cargo build --release --locked -p victory
   echo.

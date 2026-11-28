@@ -6,6 +6,10 @@ VIctory Fire is a fork of [VIctory-NVIDIA](https://github.com/trustno1-coder/VIc
 
 > **No game files are here, and none ever will be.** You need your own dump of the title. Fire, like upstream, is code only.
 
+## ⬇️ Download
+
+**[Latest release](https://github.com/HmzMoha/VIctory-Nvidia-Fire/releases/latest)**: one zip with Fire's own `victory.exe` (with the colour F3 panel) and all the launchers. Unzip it anywhere, run `fire\Set-TdrDelay-10s.cmd` as administrator once, then double-click the launcher for your PC. Its `README.txt` has the quick start; the full guide is below.
+
 - [What Fire changes](#what-fire-changes)
 - [Results](#results)
 - [16 GB vs 32 GB of RAM](#16-gb-vs-32-gb-of-ram)
@@ -104,7 +108,7 @@ Run `victory.exe` once and answer **Y** when it offers to download NVIDIA's DLSS
 
 Run them from wherever they are, the [`fire/`](fire/) folder of this repository included. The first time, a launcher asks for your game folder: drag the folder that holds `game_scarlett_master.exe` into its window and press Enter. It remembers it (in `fire/fire-game-folder.txt`) for every launcher after that.
 
-A launcher uses `victory.exe` from your game folder (upstream's release) or, if there is none, this repository's own build (`target\release\victory.exe`). You can also copy the launchers into the game folder itself; they work there too.
+A launcher takes `victory.exe` in this order, Fire's own first: beside the `fire` folder (the Fire release package), then this repository's own build (`target\release\victory.exe`), then your game folder (upstream's release). The black window shows which one it started. You can also copy the launchers into the game folder itself; they work there too.
 
 ### 4. Raise the GPU timeout (once)
 
