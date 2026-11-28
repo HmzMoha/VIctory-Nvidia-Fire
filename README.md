@@ -25,6 +25,7 @@ VIctory Fire is a fork of [VIctory-NVIDIA](https://github.com/trustno1-coder/VIc
 | **4 list-translating threads** (`VICTORY_THIN_THREADS=4`, upstream: 8) | On a 6-core CPU, 8 translating threads plus the title's own threads crowd out the thread that submits each frame. | **The biggest gain.** Time to prepare a frame: 75-90 ms → 33-40 ms. Copies: 30-40 ms → 9-18 ms. |
 | **Laptop launchers** in [`fire/`](fire/) | One-click profiles: open world with frame generation, missions without it, and a lowest-memory profile. | |
 | **GPU timeout raised to 10 s** ([`fire/Set-TdrDelay-10s.cmd`](fire/Set-TdrDelay-10s.cmd)) | Windows resets the GPU when it works for more than 2 s on one job. A big scene load on a full 6 GB card can take longer, and the game then closes. | Stopped the "device removed" closes on returning from menus. |
+| **Fire stats panel** (F3, in Fire's build) | The upper-right corner shows sections for performance, CPU, GPU, memory and the run's settings (picture, DLSS, frame generation, frame cap, threads), in colour: titles in fire orange, values green / yellow / red by how good they are. `VICTORY_PANEL=1` shows it from the start, `VICTORY_PANEL_POS=left` puts it on the left. | |
 | **Texture caps under VRAM pressure** (experimental, off unless set) | Ported from [VIctory-LITE](https://github.com/vix0e0e/VIctory-LITE). Block-compressed world textures are made from a smaller level; past a share of the card's budget, smaller again. Menus and loading screens are never capped. | Better-looking textures (they arrive instead of waiting), but **did not stop** the out-of-memory crashes. Kept for testing. |
 
 The texture-cap switches (`crates/victory-gpu/src/resource.rs`, `capped_world_mip`):
@@ -142,7 +143,7 @@ Right-click `Set-TdrDelay-10s.cmd` → **Run as administrator**, then **restart 
 3. The first start of a new `victory.exe` with frame generation plays a little, then **restarts itself once**. That is upstream behaviour.
 4. **The first start of each launcher translates every shader before the game opens** (upstream's `--preload`). It can take 5-20 minutes with the CPU at full load, once. Without it the game stops to make shaders while you play, which is the stutter of a first run. Closing the window stops it, and the next start goes on from there. After a new `victory.exe` or a new GPU driver, delete `fire\fire-preloaded-*.txt` to do it again. (Textures can't be loaded ahead like this: the title streams them from disk as you move, and holding them all would take far more RAM and VRAM than any PC has.)
 
-**Keys:** **F1** settings menu, **F3** stats panel (frame rate, frame-generation frames, GPU, RAM, VRAM).
+**Keys:** **F1** settings menu, **F3** stats panel: in Fire's build, the colour panel on the right (performance, CPU, GPU, memory, settings); with upstream's `victory.exe`, upstream's white panel on the left.
 
 > Settings changed in the F1 menu are saved and override the launcher. Fire's launchers set that file aside at every start (`victory-settings.old.txt`), so each launcher always starts as described.
 

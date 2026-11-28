@@ -19,7 +19,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F3};
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-use super::font::{colours, glyph};
+use super::font::{colour, colours, glyph};
 use super::{Host, HostList, transition};
 
 /// How often the numbers change.
@@ -29,8 +29,8 @@ const EVERY: Duration = Duration::from_millis(500);
 const GLYPH: (u32, u32) = (5, 7);
 const CELL: (u32, u32) = (6, 9);
 /// Characters in a line, lines, and the box's rim in dots.
-const COLUMNS: u32 = 40;
-const LINES: u32 = 10;
+const COLUMNS: u32 = 36;
+const LINES: u32 = 24;
 const RIM: u32 = 3;
 
 /// The texts are put into one of these in turn: the card reads the others,
@@ -118,6 +118,81 @@ fn painted(lines: &[String], shape: Shape, scale: u32, colours: [&[u8]; 2], pitc
     out
 }
 
+/// The Fire panel's colours (sRGB): background, then what `\x01`-`\x07` in a
+/// line switch to.
+const PALETTE: [[u8; 3]; 8] = [
+    [14, 16, 22],    // background
+    [236, 238, 242], // 1 values
+    [130, 138, 156], // 2 labels
+    [255, 122, 40],  // 3 fire orange: titles
+    [86, 222, 128],  // 4 good
+    [250, 204, 64],  // 5 so-so
+    [244, 84, 72],   // 6 bad
+    [52, 58, 72],    // 7 rules
+];
+
+/// A line's characters, each with its colour (`\x01`-`\x07` switch it and
+/// take no room; white from the start).
+fn cells(line: &str) -> Vec<(u8, u8)> {
+    let mut colour = 1;
+    let mut out = Vec::with_capacity(line.len());
+    for &c in line.as_bytes() {
+        if (1..=7).contains(&c) {
+            colour = c;
+        } else {
+            out.push((c.to_ascii_uppercase(), colour));
+        }
+    }
+    out
+}
+
+/// The colour of a dot of the styled box (0: the background).
+fn lit_styled(lines: &[Vec<(u8, u8)>], shape: Shape, x: u32, y: u32) -> u8 {
+    // A fire-orange stripe down the left edge.
+    if x < 1 {
+        return 3;
+    }
+    let (Some(x), Some(y)) = (x.checked_sub(RIM), y.checked_sub(RIM)) else {
+        return 0;
+    };
+    if x % CELL.0 >= GLYPH.0 || y % CELL.1 >= GLYPH.1 || x / CELL.0 >= shape.columns {
+        return 0;
+    }
+    let Some(&(c, colour)) = lines.get((y / CELL.1) as usize).and_then(|l| l.get((x / CELL.0) as usize)) else {
+        return 0;
+    };
+    if (glyph(c)[(y % CELL.1) as usize] >> (GLYPH.0 - 1 - x % CELL.0)) & 1 != 0 { colour } else { 0 }
+}
+
+/// The styled box as rows of `pitch` bytes, in `palette`'s colours.
+fn painted_styled(lines: &[String], shape: Shape, scale: u32, palette: &[Vec<u8>], pitch: usize) -> Vec<u8> {
+    let lines: Vec<Vec<(u8, u8)>> = lines.iter().map(String::as_str).map(cells).collect();
+    let (width, height) = size(shape, scale);
+    let bytes = palette[0].len();
+    let mut out = vec![0; pitch * height as usize];
+    for y in 0..height / scale {
+        let top = pitch * (y * scale) as usize;
+        for x in 0..width / scale {
+            let colour = &palette[usize::from(lit_styled(&lines, shape, x, y))];
+            for i in 0..scale {
+                let at = top + (x * scale + i) as usize * bytes;
+                out[at..at + bytes].copy_from_slice(colour);
+            }
+        }
+        for i in 1..scale as usize {
+            out.copy_within(top..top + pitch, top + i * pitch);
+        }
+    }
+    out
+}
+
+/// Where the panel goes: the upper right corner (`VICTORY_PANEL_POS=left`:
+/// the upper left, as before).
+fn on_the_left() -> bool {
+    static LEFT: OnceLock<bool> = OnceLock::new();
+    *LEFT.get_or_init(|| std::env::var("VICTORY_PANEL_POS").is_ok_and(|v| v.eq_ignore_ascii_case("left")))
+}
+
 /// The counters read for it. They grow, and go back to 0 with the frame-rate
 /// line (right behind a look of ours).
 #[derive(Clone, Copy, Default)]
@@ -173,37 +248,98 @@ fn process_memory() -> (u64, u64) {
     (c.WorkingSetSize as u64, c.PagefileUsage as u64)
 }
 
-/// The frame generation line: `per` frames shown for each one rendered.
-fn generated(fps: f64, per: u32) -> String {
-    match per {
-        0 | 1 => "FRAME GEN OFF".to_owned(),
-        per => format!("FRAME GEN {per}X  SHOWN {:.1} FPS", fps * f64::from(per)),
+/// A value's colour: good at or past `good`, bad under `bad`, so-so between
+/// (`higher`: more is better; else less is).
+fn rate(v: f64, good: f64, bad: f64, higher: bool) -> char {
+    let (good, bad) = if higher { (v >= good, v < bad) } else { (v <= good, v > bad) };
+    if good {
+        '\x04'
+    } else if bad {
+        '\x06'
+    } else {
+        '\x05'
     }
 }
 
+/// The settings the run was started with, as the launcher put them in the
+/// environment (`apps/victory/src/play.rs`).
+fn settings() -> [String; 4] {
+    let var = |k: &str| std::env::var(k).unwrap_or_default().to_ascii_uppercase();
+    let console = var("VICTORY_MENU_CONSOLE");
+    let picture = if console == "SERIES-S" {
+        format!("SERIES S {}P", var("VICTORY_MENU_S_RES"))
+    } else if console == "SERIES-X" {
+        match var("VICTORY_MENU_RES").as_str() {
+            "1080TO1440" => "SERIES X 1080-1440".to_owned(),
+            "4K" => "SERIES X 4K".to_owned(),
+            _ => "SERIES X 1440P".to_owned(),
+        }
+    } else {
+        "-".to_owned()
+    };
+    let dlss = match var("VICTORY_MENU_DLSS").as_str() {
+        "" => "-".to_owned(),
+        d => d.to_owned(),
+    };
+    let fg = match var("VICTORY_MENU_FRAMEGEN").as_str() {
+        "" | "0" => "OFF".to_owned(),
+        n => format!("{n}X {}", var("VICTORY_MENU_FG_TYPE")),
+    };
+    let cap = match var("VICTORY_MENU_FPS").as_str() {
+        "" | "1000" => "NONE".to_owned(),
+        f => f.to_owned(),
+    };
+    let threads = match var("VICTORY_THIN_THREADS").as_str() {
+        "" => "8".to_owned(),
+        t => t.to_owned(),
+    };
+    [picture, dlss, fg, format!("{cap}  \x02THREADS \x01{threads}")]
+}
+
 /// The text. `c`: [`Counters`] per frame, `ms` a frame's time, `worst` the
-/// longest frame's, `cost` what this takes of a frame, in microseconds.
-fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, host: &Host) -> Vec<String> {
+/// longest frame's, `cost` what this takes of a frame, in microseconds,
+/// `cpu` the process's share of all processors, in percent.
+fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, cpu: f64, host: &Host) -> Vec<String> {
     let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
     let (working, private) = process_memory();
     let [budget, used, _, shared] = host.video_memory().unwrap_or_default();
     let idle = (c[1] / 1e3).min(ms);
     let fps = 1e3 / ms.max(0.001);
+    let per = crate::streamline::shown_per_frame();
+    let gpu = if ms > 0.0 { (ms - idle) / ms * 100.0 } else { 0.0 };
+    let vram = if budget > 0 { used as f64 / budget as f64 * 100.0 } else { 0.0 };
+    let [picture, dlss, fg, cap] = settings();
+    let rule = "\x07------------------------------------".to_owned();
+    let shown = if per > 1 {
+        format!("\x02FRAME GEN  \x04{per}X  \x02SHOWN \x04{:.1}", fps * f64::from(per))
+    } else {
+        "\x02FRAME GEN  \x02OFF".to_owned()
+    };
     vec![
-        format!("FPS {fps:.1}  FRAME {ms:.1} MS  LONGEST {worst:.0}"),
-        generated(fps, crate::streamline::shown_per_frame()),
-        format!("DRAWS {:.0}  DROPPED {:.0}", c[10], c[8]),
-        format!("SUBMIT BUSY {:.1}  WAITS FOR GPU {:.1}", c[0] / 1e3, c[3] / 1e3),
-        format!("GPU BUSY {:.1}  IDLE BEHIND US {:.1}", ms - idle, c[2] / 1e3),
-        if cfg!(feature = "diagnostics") {
-            format!("RECORDING {:.0} MS  COPY BACK {:.1}", c[9] / 1e6, c[5] / 1e3)
-        } else {
-            format!("COPY BACK {:.1} MS", c[5] / 1e3)
-        },
-        format!("MB UP {:.0}  TEXTURES {:.0}  BACK {:.0}", c[7] / 1e6, c[4] / 1e6, c[6] / 1e6),
-        format!("RAM {:.1} GB  IN MEMORY {:.1}", gb(private), gb(working)),
-        format!("VRAM {:.1}/{:.1} GB  SHARED {:.1}", gb(used), gb(budget), gb(shared)),
-        format!("THIS PANEL {:.0} US A FRAME", cost),
+        "\x03VICTORY FIRE        \x02F3 HIDE  F1 MENU".to_owned(),
+        rule.clone(),
+        "\x03PERFORMANCE".to_owned(),
+        format!("\x02 FPS       {}{fps:.1}  \x02FRAME \x01{ms:.1} MS", rate(fps, 25.0, 12.0, true)),
+        format!("\x02 LONGEST   {}{worst:.0} MS", rate(worst, 60.0, 150.0, false)),
+        format!(" {shown}"),
+        rule.clone(),
+        "\x03CPU".to_owned(),
+        format!("\x02 PROCESS   {}{cpu:.0}%  \x02OF ALL CORES", rate(cpu, 70.0, 90.0, false)),
+        format!("\x02 PREPARE   \x01{:.1} MS  \x02GPU WAIT \x01{:.1}", c[0] / 1e3, c[3] / 1e3),
+        format!("\x02 COPY BACK \x01{:.1} MS  \x02UP \x01{:.0} MB", c[5] / 1e3, c[7] / 1e6),
+        rule.clone(),
+        "\x03GPU".to_owned(),
+        format!("\x02 BUSY      {}{gpu:.0}%  \x02IDLE BEHIND \x01{:.1}", rate(gpu, 85.0, 50.0, true), c[2] / 1e3),
+        format!("\x02 DRAWS     \x01{:.0}  \x02DROPPED \x01{:.0}", c[10], c[8]),
+        rule.clone(),
+        "\x03MEMORY".to_owned(),
+        format!("\x02 RAM       \x01{:.1} GB  \x02IN USE \x01{:.1}", gb(private), gb(working)),
+        format!("\x02 VRAM      {}{:.1}/{:.1} GB  \x02SHR \x01{:.1}", rate(vram, 85.0, 97.0, false), gb(used), gb(budget), gb(shared)),
+        rule,
+        "\x03SETTINGS".to_owned(),
+        format!("\x02 PICTURE   \x01{picture}"),
+        format!("\x02 DLSS      \x01{dlss}  \x02FG \x01{fg}"),
+        format!("\x02 FPS CAP   \x01{cap}  \x07{cost:.0}US"),
     ]
 }
 
@@ -252,6 +388,18 @@ impl Buffers {
                 .ok()?;
         }
         Some(Buffers { shape, format, scale, pitch, uploads, card: card?, turn: 0, fresh: false })
+    }
+
+    /// The Fire panel's box, in colour (`write` for a plain one).
+    fn write_styled(&mut self, lines: &[String]) {
+        let Some(palette) = PALETTE.iter().map(|&rgb| colour(self.format, rgb)).collect::<Option<Vec<_>>>() else {
+            return;
+        };
+        let picture = painted_styled(lines, self.shape, self.scale, &palette, self.pitch as usize);
+        self.turn = (self.turn + 1) % UPLOADS;
+        // SAFETY: a mapped upload buffer of the picture's size, which the card read a second or more ago.
+        unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
+        self.fresh = true;
     }
 
     fn write(&mut self, lines: &[String]) {
@@ -316,6 +464,22 @@ pub(super) struct Panel {
     changed: bool,
     buffers: Option<Buffers>,
     failed: bool,
+    /// The process's processor time (100 ns units) when the text was last made.
+    cpu_before: u64,
+}
+
+/// The process's processor time so far, kernel and user, in 100 ns units.
+fn processor_time() -> u64 {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+    let [created, exited, kernel, user] = &mut t;
+    // SAFETY: our own process and room for the four times.
+    if unsafe { GetProcessTimes(GetCurrentProcess(), created, exited, kernel, user) } == 0 {
+        return 0;
+    }
+    let get = |f: &FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+    get(kernel) + get(user)
 }
 
 impl Panel {
@@ -332,6 +496,7 @@ impl Panel {
             changed: false,
             buffers: None,
             failed: false,
+            cpu_before: processor_time(),
         }
     }
 
@@ -364,7 +529,11 @@ impl Panel {
         let c = counters.since(self.before, frames);
         self.before = counters;
         let cost = self.cost.as_secs_f64() * 1e6 / frames;
-        self.lines = text(&c, elapsed.as_secs_f64() * 1e3 / frames, self.worst, cost, host);
+        let cpu_now = processor_time();
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+        let cpu = cpu_now.saturating_sub(self.cpu_before) as f64 / (elapsed.as_secs_f64() * 1e7 * cores) * 100.0;
+        self.cpu_before = cpu_now;
+        self.lines = text(&c, elapsed.as_secs_f64() * 1e3 / frames, self.worst, cost, cpu.min(100.0), host);
         self.changed = true;
         (self.since, self.frames, self.worst) = (now, 0, 0.0);
         self.cost = now.elapsed();
@@ -397,9 +566,11 @@ impl Panel {
         }
         let Some(buffers) = &mut self.buffers else { return };
         if std::mem::take(&mut self.changed) {
-            buffers.write(&self.lines);
+            buffers.write_styled(&self.lines);
         }
-        buffers.copy(&list.list, back, (0, 0), (width, height));
+        let (w, _) = size(PANEL, scale);
+        let at = if on_the_left() { (0, 0) } else { (width.saturating_sub(w), 0) };
+        buffers.copy(&list.list, back, at, (width, height));
         self.cost += began.elapsed();
     }
 }
@@ -485,14 +656,6 @@ mod tests {
         }
     }
 
-    /// The frame generation line fits the box and says what is shown.
-    #[test]
-    fn generated_frames_are_told() {
-        assert_eq!(generated(27.5, 1), "FRAME GEN OFF");
-        assert_eq!(generated(27.5, 6), "FRAME GEN 6X  SHOWN 165.0 FPS");
-        assert!(generated(999.9, 6).len() <= COLUMNS as usize);
-    }
-
     #[test]
     fn a_box_is_painted() {
         let lines = vec!["I".to_owned(), " i".to_owned()];
@@ -513,6 +676,26 @@ mod tests {
             // Nothing past a line's end.
             assert_eq!(at((RIM + CELL.0 * 2 + 2) * scale, (RIM + CELL.1) * scale), colours[0]);
         }
+    }
+
+    /// Colour marks take no room, and every Fire panel line fits the box.
+    #[test]
+    fn styled_lines_fit() {
+        assert_eq!(cells("\x02AB\x04C"), vec![(b'A', 2), (b'B', 2), (b'C', 4)]);
+        let c = [99_999.0; COUNTERS];
+        let lines = [
+            "\x03VICTORY FIRE        \x02F3 HIDE  F1 MENU".to_owned(),
+            format!("\x02 FPS       \x04{:.1}  \x02FRAME \x01{:.1} MS", 999.9, 999.9),
+            format!("\x02 PREPARE   \x01{:.1} MS  \x02GPU WAIT \x01{:.1}", c[0] / 1e3, c[3] / 1e3),
+            format!("\x02 BUSY      \x04{:.0}%  \x02IDLE BEHIND \x01{:.1}", 100.0, c[2] / 1e3),
+            format!("\x02 VRAM      \x04{:.1}/{:.1} GB  \x02SHR \x01{:.1}", 23.9, 23.9, 31.9),
+        ];
+        for line in &lines {
+            assert!(cells(line).len() <= COLUMNS as usize, "{line:?}");
+        }
+        assert_eq!(rate(30.0, 25.0, 12.0, true), '\x04');
+        assert_eq!(rate(5.0, 25.0, 12.0, true), '\x06');
+        assert_eq!(rate(99.0, 85.0, 97.0, false), '\x06');
     }
 
     #[test]

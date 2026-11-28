@@ -59,6 +59,9 @@ pub(super) const fn glyph(c: u8) -> [u8; 7] {
         b',' => [0, 0, 0, 0, 0b01100, 0b00100, 0b01000],
         b'!' => [0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0, 0b00100],
         b'?' => [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0, 0b00100],
+        // For the Fire panel (panel.rs).
+        b'%' => [0b11001, 0b11010, 0b00010, 0b00100, 0b01000, 0b01011, 0b10011],
+        b'|' => [0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
         b' ' => [0; 7],
         _ => [0b11111, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11111],
     }
@@ -76,4 +79,48 @@ pub(super) fn colours(format: DXGI_FORMAT) -> Option<[&'static [u8]; 2]> {
         ],
         _ => return None,
     })
+}
+
+/// The bytes of one pixel of `rgb` (sRGB, 0-255) in a swap chain's format:
+/// the Fire panel's colours (`panel.rs`).
+pub(super) fn colour(format: DXGI_FORMAT, [r, g, b]: [u8; 3]) -> Option<Vec<u8>> {
+    let ten = |v: u8| u32::from(v) * 1023 / 255;
+    Some(match format {
+        DXGI_FORMAT_R8G8B8A8_UNORM => vec![r, g, b, 0xFF],
+        DXGI_FORMAT_B8G8R8A8_UNORM => vec![b, g, r, 0xFF],
+        DXGI_FORMAT_R10G10B10A2_UNORM => (ten(r) | (ten(g) << 10) | (ten(b) << 20) | (3 << 30)).to_le_bytes().to_vec(),
+        DXGI_FORMAT_R16G16B16A16_FLOAT => {
+            // scRGB is linear: sRGB's curve taken off, then halves.
+            let linear = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            [linear(r), linear(g), linear(b), 1.0].iter().flat_map(|&v| half(v).to_le_bytes()).collect()
+        }
+        _ => return None,
+    })
+}
+
+/// A float from 0 to 1 as a half's bits (too small to be a normal half: 0).
+fn half(v: f32) -> u16 {
+    let bits = v.to_bits();
+    let exponent = ((bits >> 23) & 0xFF) as i32 - 127 + 15;
+    if v <= 0.0 || exponent <= 0 {
+        return 0;
+    }
+    ((exponent.min(30) as u16) << 10) | ((bits >> 13) & 0x3FF) as u16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_by_format() {
+        assert_eq!(colour(DXGI_FORMAT_B8G8R8A8_UNORM, [1, 2, 3]).unwrap(), vec![3, 2, 1, 0xFF]);
+        assert_eq!(colour(DXGI_FORMAT_R10G10B10A2_UNORM, [255, 255, 255]).unwrap(), vec![0xFF; 4]);
+        // White is 1.0 in each half, black 0.
+        assert_eq!(colour(DXGI_FORMAT_R16G16B16A16_FLOAT, [255, 255, 255]).unwrap(), colours(DXGI_FORMAT_R16G16B16A16_FLOAT).unwrap()[1]);
+        assert_eq!(colour(DXGI_FORMAT_R16G16B16A16_FLOAT, [0, 0, 0]).unwrap(), colours(DXGI_FORMAT_R16G16B16A16_FLOAT).unwrap()[0]);
+    }
 }
