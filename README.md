@@ -132,6 +132,8 @@ Double-click `Set-TdrDelay-10s.reg`, accept, then **restart Windows**. It sets `
 |---|---|---|
 | `Fire-OpenWorld-FrameGen.cmd` | Free roam (RTX 40/50) | Series S, DLSS Performance, DLSS frame generation 2x, 4 list threads |
 | `Fire-NoFrameGen.cmd` | Missions, cutscenes, heavy loads, RTX 20/30 | Same, without frame generation (frees 1.5-2 GB of VRAM) |
+| `Fire-HighEnd.cmd` | Strong PCs: RTX 40/50 with 10+ GB, 8+ core CPU, 32 GB RAM | Series X at 2560x1440, DLSS Quality, DLSS frame generation 2x (RTX 50: edit it to `--framegen 3` or `4`), upstream's default 8 list threads. Not measured by us yet: please report your numbers. |
+| `Fire-RTX20-30-FSR.cmd` | RTX 20/30 (no DLSS frame generation) | Series S, DLSS Performance, AMD FSR 3 frame generation 2x (run `victory.exe get-fsr` once for AMD's files), 4 list threads |
 | `Fire-LowMemory.cmd` | A scene that keeps crashing | No DLSS, no frame generation, smaller textures and texture budget, no reflection or water-light estimate. Ugly but lightest. Texture caps need Fire's build. |
 
 3. The first start of a new `victory.exe` with frame generation plays a little, then **restarts itself once**. That is upstream behaviour.
@@ -142,6 +144,8 @@ Double-click `Set-TdrDelay-10s.reg`, accept, then **restart Windows**. It sets `
 > Settings changed in the F1 menu are saved and override the launcher. Fire's launchers set that file aside at every start (`victory-settings.old.txt`), so each launcher always starts as described.
 
 **Saves** are kept in `%LOCALAPPDATA%\victory\data`. A crash does not delete them, but you lose progress since the last checkpoint. Back the folder up before long missions. **Logs** are in `%LOCALAPPDATA%\victory\logs`.
+
+**Which launcher for which PC?** The 4 list threads help **6-core** CPUs. On 8 or more cores, upstream's 8 are probably better, so use `Fire-HighEnd.cmd` (or remove `--set VICTORY_THIN_THREADS=4` from the others) and compare. Fire needs DLSS, so it is for NVIDIA RTX cards only; AMD cards are better served by an AMD fork such as [Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD).
 
 ## Troubleshooting
 
