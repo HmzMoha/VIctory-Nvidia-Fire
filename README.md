@@ -24,7 +24,7 @@ VIctory Fire is a fork of [VIctory-NVIDIA](https://github.com/trustno1-coder/VIc
 |---|---|---|
 | **4 list-translating threads** (`VICTORY_THIN_THREADS=4`, upstream: 8) | On a 6-core CPU, 8 translating threads plus the title's own threads crowd out the thread that submits each frame. | **The biggest gain.** Time to prepare a frame: 75-90 ms → 33-40 ms. Copies: 30-40 ms → 9-18 ms. |
 | **Laptop launchers** in [`fire/`](fire/) | One-click profiles: open world with frame generation, missions without it, and a lowest-memory profile. | |
-| **GPU timeout raised to 10 s** ([`fire/Set-TdrDelay-10s.reg`](fire/Set-TdrDelay-10s.reg)) | Windows resets the GPU when it works for more than 2 s on one job. A big scene load on a full 6 GB card can take longer, and the game then closes. | Stopped the "device removed" closes on returning from menus. |
+| **GPU timeout raised to 10 s** ([`fire/Set-TdrDelay-10s.cmd`](fire/Set-TdrDelay-10s.cmd)) | Windows resets the GPU when it works for more than 2 s on one job. A big scene load on a full 6 GB card can take longer, and the game then closes. | Stopped the "device removed" closes on returning from menus. |
 | **Texture caps under VRAM pressure** (experimental, off unless set) | Ported from [VIctory-LITE](https://github.com/vix0e0e/VIctory-LITE). Block-compressed world textures are made from a smaller level; past a share of the card's budget, smaller again. Menus and loading screens are never capped. | Better-looking textures (they arrive instead of waiting), but **did not stop** the out-of-memory crashes. Kept for testing. |
 
 The texture-cap switches (`crates/victory-gpu/src/resource.rs`, `capped_world_mip`):
@@ -105,7 +105,7 @@ Copy everything from [`fire/`](fire/) into your dump folder, next to `victory.ex
 
 ### 4. Raise the GPU timeout (once)
 
-Double-click `Set-TdrDelay-10s.reg`, accept, then **restart Windows**. It sets `TdrDelay` and `TdrDdiDelay` to 10 seconds under `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`. To undo it, delete those two values and restart. The layer logs the values it sees at start (`GPU timeout detection ... delay=10`).
+Right-click `Set-TdrDelay-10s.cmd` → **Run as administrator**, then **restart Windows**. It sets `TdrDelay` and `TdrDdiDelay` to 10 seconds under `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`. To undo it, delete those two values and restart. The layer logs the values it sees at start (`GPU timeout detection ... delay=10`).
 
 ### 5. Page file
 
