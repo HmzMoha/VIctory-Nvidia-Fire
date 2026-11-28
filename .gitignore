@@ -94,3 +94,6 @@ Thumbs.db
 /build-log.txt
 /Clippy-Check.cmd
 /clippy-log.txt
+/fire/fire-game-folder.txt
+/fire/fire-preloaded-*.txt
+/fire/_dryrun.cmd

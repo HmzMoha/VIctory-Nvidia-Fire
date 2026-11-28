@@ -1215,6 +1215,9 @@ mod tests {
         return float4(p * 2.0 - 1.0, 0.5, 1.0);
     }";
 
+    /// Microsoft's PCI vendor id.
+    const MICROSOFT: u32 = 0x1414;
+
     /// Whether `device` is on a software adapter (WARP or the Basic Render Driver).
     fn on_software_adapter(device: &ID3D12Device) -> bool {
         use windows::Win32::Graphics::Dxgi::{
@@ -1227,9 +1230,16 @@ mod tests {
                 return false;
             };
             let Ok(adapter) = factory.EnumAdapterByLuid::<IDXGIAdapter1>(luid) else {
+                eprintln!("host adapter: not found by its LUID");
                 return false;
             };
-            adapter.GetDesc1().is_ok_and(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0)
+            let Ok(d) = adapter.GetDesc1() else {
+                return false;
+            };
+            let name = String::from_utf16_lossy(&d.Description).trim_end_matches('\0').to_owned();
+            eprintln!("host adapter: {name} (vendor {:#x}, flags {:#x})", d.VendorId, d.Flags);
+            // Microsoft's own adapters (WARP, the Basic Render Driver) are software.
+            d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 || d.VendorId == MICROSOFT
         }
     }
 

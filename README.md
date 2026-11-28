@@ -99,9 +99,11 @@ If you test Fire with 32 GB, please open an issue with your numbers, and they wi
 
 Run `victory.exe` once and answer **Y** when it offers to download NVIDIA's DLSS and frame generation files (about 70 MB, from NVIDIA's GitHub). Or run `Get-NVIDIA-DLSS.cmd` from this repository.
 
-### 3. Copy the Fire launchers
+### 3. The Fire launchers
 
-Copy everything from [`fire/`](fire/) into your dump folder, next to `victory.exe`.
+Run them from wherever they are, the [`fire/`](fire/) folder of this repository included. The first time, a launcher asks for your game folder: drag the folder that holds `game_scarlett_master.exe` into its window and press Enter. It remembers it (in `fire/fire-game-folder.txt`) for every launcher after that.
+
+A launcher uses `victory.exe` from your game folder (upstream's release) or, if there is none, this repository's own build (`target\release\victory.exe`). You can also copy the launchers into the game folder itself; they work there too.
 
 ### 4. Raise the GPU timeout (once)
 
@@ -132,12 +134,13 @@ Right-click `Set-TdrDelay-10s.cmd` → **Run as administrator**, then **restart 
 |---|---|---|
 | `Fire-OpenWorld-FrameGen.cmd` | Free roam (RTX 40/50) | Series S, DLSS Performance, DLSS frame generation 2x, 4 list threads |
 | `Fire-NoFrameGen.cmd` | Missions, cutscenes, heavy loads, RTX 20/30 | Same, without frame generation (frees 1.5-2 GB of VRAM) |
+| `Fire-Ultra.cmd` (experimental) | RTX 50 or 4090 with 16+ GB VRAM, 8+ core CPU, 32+ GB RAM | Series X 1440p, DLSS Quality, DLSS frame generation **4x**, rendering capped at **30** (the title's own rate) so frames come evenly: **120 shown**. Gives textures 90 % of the card and up to 3 GB for buffer copies on the card, so less waits and less traffic over the bus. On RTX 40 edit `--framegen 4` to `2`. Not measured by us yet: please report. |
 | `Fire-HighEnd.cmd` | Strong PCs: RTX 40/50 with 10+ GB, 8+ core CPU, 32 GB RAM | Series X at 2560x1440, DLSS Quality, DLSS frame generation 2x (RTX 50: edit it to `--framegen 3` or `4`), upstream's default 8 list threads. Not measured by us yet: please report your numbers. |
 | `Fire-RTX20-30-FSR.cmd` | RTX 20/30 (no DLSS frame generation) | Series S, DLSS Performance, AMD FSR 3 frame generation 2x (run `victory.exe get-fsr` once for AMD's files), 4 list threads |
 | `Fire-LowMemory.cmd` | A scene that keeps crashing | No DLSS, no frame generation, smaller textures and texture budget, no reflection or water-light estimate. Ugly but lightest. Texture caps need Fire's build. |
 
 3. The first start of a new `victory.exe` with frame generation plays a little, then **restarts itself once**. That is upstream behaviour.
-4. The first run of each new build stutters while shaders are made. Judge the frame rate from the second run.
+4. **The first start of each launcher translates every shader before the game opens** (upstream's `--preload`). It can take 5-20 minutes with the CPU at full load, once. Without it the game stops to make shaders while you play, which is the stutter of a first run. Closing the window stops it, and the next start goes on from there. After a new `victory.exe` or a new GPU driver, delete `fire\fire-preloaded-*.txt` to do it again. (Textures can't be loaded ahead like this: the title streams them from disk as you move, and holding them all would take far more RAM and VRAM than any PC has.)
 
 **Keys:** **F1** settings menu, **F3** stats panel (frame rate, frame-generation frames, GPU, RAM, VRAM).
 
@@ -157,7 +160,8 @@ Right-click `Set-TdrDelay-10s.cmd` → **Run as administrator**, then **restart 
 | Game closes at a scene load; log: `out of VRAM` / `0x8007000E` | Card full, usually with frame generation on | `Fire-NoFrameGen.cmd` through that scene, save, then switch back |
 | F3 shows frame gen frames dropping to 0 | Streamline turns frame generation off when the card is over budget (`Exceeded VRAM budget`) | Expected on 6 GB in heavy areas |
 | "Not responding", then the game closes by itself | Frozen for about 30 s while paging; the title's watchdog ends it | As for missions above |
-| Game won't start: `victory.exe not found` | The `.cmd` file is not beside `victory.exe` | Copy the launchers into the dump folder |
+| `victory.exe not found` | Neither the game folder nor this repository's `target\release` has `victory.exe` | Download `victory.exe` from upstream's releases into your game folder, or build this repository |
+| A launcher keeps asking for the game folder | The folder given has no `game_scarlett_master.exe` | Drag the folder that holds `game_scarlett_master.exe` itself, not one above it |
 
 ## Things we tried that did not help (so you don't have to)
 
