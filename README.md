@@ -8,7 +8,7 @@ VIctory Fire is a fork of [VIctory-NVIDIA](https://github.com/trustno1-coder/VIc
 
 ## ⬇️ Download
 
-**[Latest release](https://github.com/HmzMoha/VIctory-Nvidia-Fire/releases/latest)**: one zip with Fire's own `victory.exe` (with the colour F3 panel) and all the launchers. Unzip it anywhere, run `fire\Set-TdrDelay-10s.cmd` as administrator once, then double-click the launcher for your PC. Its `README.txt` has the quick start; the full guide is below.
+**[Latest release](https://github.com/HmzMoha/VIctory-Nvidia-Fire/releases/latest)**: one zip with Fire's own `victory.exe` (with the colour F3 panel) and all the launchers. Unzip it anywhere and double-click **`fire\Fire.cmd`**: it finds the best settings for your PC by itself. Its `README.txt` has the quick start; the full guide is below.
 
 - [What Fire changes](#what-fire-changes)
 - [Results](#results)
@@ -27,6 +27,9 @@ VIctory Fire is a fork of [VIctory-NVIDIA](https://github.com/trustno1-coder/VIc
 | Change | What it does | Effect measured |
 |---|---|---|
 | **4 list-translating threads** (`VICTORY_THIN_THREADS=4`, upstream: 8) | On a 6-core CPU, 8 translating threads plus the title's own threads crowd out the thread that submits each frame. | **The biggest gain.** Time to prepare a frame: 75-90 ms → 33-40 ms. Copies: 30-40 ms → 9-18 ms. |
+| **Smart launcher** [`fire/Fire.cmd`](fire/Fire.cmd) (1.1) | Looks at the graphics card, its memory, the processor and RAM and picks the settings: DLSS mode by VRAM, DLSS or FSR frame generation by RTX generation (3x on RTX 50), list threads by core count, rendering capped at the game's own 30. Checks Windows first: the game's program on the high-performance card, GPU timeout, hardware GPU scheduling, page file, free RAM (offers to stop WSL), battery. Asks free roam / mission / crashing scene, and looks for a newer Fire on GitHub (asks, downloads, checks the SHA-256, installs, restarts). | No more wrong launcher: an RTX 5080 started on Series X ran 9 fps, on Series S 22. |
+| **Frame generation guard** (1.1, `VICTORY_FG_GUARD=0`: off) | When the card's memory in use reaches 96 % of its budget, frame generation turns off and lets its 1.5-2 GB go, and comes back once there is room for it again (after 30 s at least, longer each time it had to turn off again). The F3 panel shows `AUTO-OFF (VRAM FULL)`. | Aimed at the crashes with frame generation in missions on 6-8 GB cards. |
+| **More room for buffer copies on 16 GB cards** (1.1) | Upstream keeps at most 2 GB of copies of the title's buffers on a 16 GB card; Fire keeps 20 % of the budget (about 3 GB). Smaller cards are unchanged. | An RTX 5080 had its 2 GB full and sent 35-100 MB a frame from RAM, 11-28 ms of each frame. |
 | **Laptop launchers** in [`fire/`](fire/) | One-click profiles: open world with frame generation, missions without it, and a lowest-memory profile. | |
 | **GPU timeout raised to 10 s** ([`fire/Set-TdrDelay-10s.cmd`](fire/Set-TdrDelay-10s.cmd)) | Windows resets the GPU when it works for more than 2 s on one job. A big scene load on a full 6 GB card can take longer, and the game then closes. | Stopped the "device removed" closes on returning from menus. |
 | **Fire stats panel** (F3, in Fire's build) | The upper-right corner shows sections for performance, CPU, GPU, memory and the run's settings (picture, DLSS, frame generation, frame cap, threads), in colour: titles in fire orange, values green / yellow / red by how good they are. `VICTORY_PANEL=1` shows it from the start, `VICTORY_PANEL_POS=left` puts it on the left. | |
@@ -133,14 +136,14 @@ Right-click `Set-TdrDelay-10s.cmd` → **Run as administrator**, then **restart 
 ## Playing
 
 1. **Close everything else**: browsers, Discord, overlays, other launchers. On 16 GB every gigabyte matters.
-2. Double-click a launcher:
+2. Double-click **`fire\Fire.cmd`** (recommended). It asks what you are playing (free roam, mission, a scene that keeps crashing: 8 seconds, then free roam), checks Windows, shows what it found and starts the game with the settings for your PC. Or pick a fixed launcher yourself:
 
 | Launcher | When | What it sets |
 |---|---|---|
 | `Fire-OpenWorld-FrameGen.cmd` | Free roam (RTX 40/50) | Series S, DLSS Performance, DLSS frame generation 2x, 4 list threads |
 | `Fire-NoFrameGen.cmd` | Missions, cutscenes, heavy loads, RTX 20/30 | Same, without frame generation (frees 1.5-2 GB of VRAM) |
-| `Fire-Ultra.cmd` (experimental) | RTX 50 or 4090 with 16+ GB VRAM, 8+ core CPU, 32+ GB RAM | Series X 1440p, DLSS Quality, DLSS frame generation **4x**, rendering capped at **30** (the title's own rate) so frames come evenly: **120 shown**. Gives textures 90 % of the card and up to 3 GB for buffer copies on the card, so less waits and less traffic over the bus. On RTX 40 edit `--framegen 4` to `2`. Not measured by us yet: please report. |
-| `Fire-HighEnd.cmd` | Strong PCs: RTX 40/50 with 10+ GB, 8+ core CPU, 32 GB RAM | Series X at 2560x1440, DLSS Quality, DLSS frame generation 2x (RTX 50: edit it to `--framegen 3` or `4`), upstream's default 8 list threads. Not measured by us yet: please report your numbers. |
+| `Fire-Ultra.cmd` (experimental) | RTX 50 or 4090 with 16+ GB VRAM, 8+ core CPU, 32+ GB RAM | Series S profile (measured on an RTX 5080: Series X ran 9 fps, bound by the CPU), DLSS Quality, DLSS frame generation **4x**, rendering capped at **30** (the title's own rate) so frames come evenly: **120 shown**. Gives textures 90 % of the card and up to 3 GB for buffer copies on the card, so less waits and less traffic over the bus. On RTX 40 edit `--framegen 4` to `2`. Not measured by us yet: please report. |
+| `Fire-HighEnd.cmd` | Strong PCs: RTX 40/50 with 10+ GB, 8+ core CPU, 32 GB RAM | Series S profile (an RTX 5080 ran Series X at only 9 fps: the layer is CPU-bound, the card was 30 % busy), DLSS Quality, DLSS frame generation 2x (RTX 50: edit it to `--framegen 3` or `4`), upstream's default 8 list threads. Not measured by us yet: please report your numbers. |
 | `Fire-RTX20-30-FSR.cmd` | RTX 20/30 (no DLSS frame generation) | Series S, DLSS Performance, AMD FSR 3 frame generation 2x (run `victory.exe get-fsr` once for AMD's files), 4 list threads |
 | `Fire-LowMemory.cmd` | A scene that keeps crashing | No DLSS, no frame generation, smaller textures and texture budget, no reflection or water-light estimate. Ugly but lightest. Texture caps need Fire's build. |
 
@@ -148,6 +151,8 @@ Right-click `Set-TdrDelay-10s.cmd` → **Run as administrator**, then **restart 
 4. **The first start of each launcher translates every shader before the game opens** (upstream's `--preload`). It can take 5-20 minutes with the CPU at full load, once. Without it the game stops to make shaders while you play, which is the stutter of a first run. Closing the window stops it, and the next start goes on from there. After a new `victory.exe` or a new GPU driver, delete `fire\fire-preloaded-*.txt` to do it again. (Textures can't be loaded ahead like this: the title streams them from disk as you move, and holding them all would take far more RAM and VRAM than any PC has.)
 
 **Keys:** **F1** settings menu, **F3** stats panel: in Fire's build, the colour panel on the right (performance, CPU, GPU, memory, settings); with upstream's `victory.exe`, upstream's white panel on the left.
+
+> `FIRE_MODE=mission` (or `openworld`, `lowmem`) set before `Fire.cmd` skips its question; `FIRE_FPS=60` changes its frame cap; `FIRE_NO_UPDATE=1` skips the update check.
 
 > Settings changed in the F1 menu are saved and override the launcher. Fire's launchers set that file aside at every start (`victory-settings.old.txt`), so each launcher always starts as described.
 

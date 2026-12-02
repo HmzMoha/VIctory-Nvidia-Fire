@@ -310,7 +310,9 @@ fn text(c: &[f64; COUNTERS], ms: f64, worst: f64, cost: f64, cpu: f64, host: &Ho
     let vram = if budget > 0 { used as f64 / budget as f64 * 100.0 } else { 0.0 };
     let [picture, dlss, fg, cap] = settings();
     let rule = "\x07------------------------------------".to_owned();
-    let shown = if per > 1 {
+    let shown = if crate::streamline::framegen_guarded() {
+        "\x02FRAME GEN  \x05AUTO-OFF \x02(VRAM FULL)".to_owned()
+    } else if per > 1 {
         format!("\x02FRAME GEN  \x04{per}X  \x02SHOWN \x04{:.1}", fps * f64::from(per))
     } else {
         "\x02FRAME GEN  \x02OFF".to_owned()

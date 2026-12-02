@@ -98,3 +98,5 @@ Thumbs.db
 /fire/fire-preloaded-*.txt
 /fire/_dryrun.cmd
 /release/
+/Check-All.cmd
+/fire-test-log.txt

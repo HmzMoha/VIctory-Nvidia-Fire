@@ -48,7 +48,7 @@ if not exist "%VICTORY%" (
 )
 
 rem Settings saved by the F1 menu override launcher options: start clean.
-if exist "%LOCALAPPDATA%\victory\victory-settings.txt" ren "%LOCALAPPDATA%\victory\victory-settings.txt" victory-settings.old.txt 2>nul
+if exist "%LOCALAPPDATA%\victory\victory-settings.txt" move /y "%LOCALAPPDATA%\victory\victory-settings.txt" "%LOCALAPPDATA%\victory\victory-settings.old.txt" >nul 2>&1
 
 rem Shaders: translated once before the game opens (the first start of each launcher), so the
 rem game does not stop to make them while you play. Delete fire-preloaded-*.txt after a new
@@ -65,6 +65,6 @@ if defined PRELOAD (
 )
 echo  Game:    "%GAME_DIR%"
 echo  Victory: "%VICTORY%"
-"%VICTORY%" play "%GAME_DIR%\game_scarlett_master.exe" --dlss quality --framegen 2 --fg-type dlss %PRELOAD%
+"%VICTORY%" play "%GAME_DIR%\game_scarlett_master.exe" --series-s --dlss quality --framegen 2 --fg-type dlss %PRELOAD%
 if defined PRELOAD >"%MARK%" echo preloaded
 pause

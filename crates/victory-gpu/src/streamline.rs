@@ -1829,7 +1829,8 @@ pub(crate) fn present_begins(frame: u64, planes: Planes<'_>) -> Option<Presentin
         }
         options.num_frames_to_generate = generated;
         FG_TIMES.store(generated + 1, Relaxed);
-        options.flags = abi::DLSSG_RETAIN_RESOURCES_WHEN_OFF;
+        // Off by the guard over the card's memory: its resources are let go, that is the point.
+        options.flags = if !on && framegen_guarded() { 0 } else { abi::DLSSG_RETAIN_RESOURCES_WHEN_OFF };
         options.num_back_buffers = 2;
         options.color_width = planes.size[0];
         options.color_height = planes.size[1];
@@ -1936,10 +1937,122 @@ static FG_WANTED: AtomicU32 = AtomicU32::new(u32::MAX);
 static FG_PER: AtomicU32 = AtomicU32::new(1);
 
 fn framegen_wanted() -> u32 {
+    guard_tick();
     match FG_WANTED.load(Relaxed) {
         u32::MAX => framegen_times(),
         n => n,
     }
+}
+
+// VIctory Fire: frame generation's guard over the card's memory (`VICTORY_FG_GUARD=0`: off).
+// Frame generation takes 1.5 to 2 GB of the card; in a big scene on a 6 to 8 GB card the card
+// then runs out, frames come unevenly and the title or the driver stops (RTX 4050 laptop,
+// missions, 2026-11). The guard turns frame generation off, with its resources let go, while
+// the card's memory in use is at `VICTORY_FG_GUARD_OFF_PERCENT` (96) of its budget or more,
+// and back on when there is room for it again (`VICTORY_FG_GUARD_ROOM_MB`, 1800, under 92 % of
+// the budget), after 30 s at least, and twice as long after each time it had to turn it off
+// again (at most 5 minutes). A choice from the F1 menu ends what the guard holds.
+
+/// Frames shown for each one rendered that the guard took away (0: frame generation is not
+/// held off by the guard).
+static GUARD_HELD: AtomicU32 = AtomicU32::new(0);
+/// When the guard turned frame generation off, in milliseconds since [`guard_clock`] began.
+static GUARD_AT: AtomicU64 = AtomicU64::new(0);
+/// How long the guard waits at least before frame generation goes back on, in seconds.
+static GUARD_WAIT: AtomicU64 = AtomicU64::new(GUARD_WAIT_FIRST);
+/// Times the guard turned frame generation off.
+static GUARD_TIMES: AtomicU64 = AtomicU64::new(0);
+const GUARD_WAIT_FIRST: u64 = 30;
+const GUARD_WAIT_MOST: u64 = 300;
+
+fn guard_clock() -> u64 {
+    static BEGAN: OnceLock<std::time::Instant> = OnceLock::new();
+    BEGAN.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+/// The guard's settings: (on, percent of the budget that turns frame generation off, MiB it
+/// needs to go back on).
+fn guard_settings() -> (bool, u64, u64) {
+    static SETTINGS: OnceLock<(bool, u64, u64)> = OnceLock::new();
+    *SETTINGS.get_or_init(|| {
+        let number = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok());
+        let on = std::env::var_os("VICTORY_FG_GUARD").is_none_or(|v| v != "0");
+        let off = number("VICTORY_FG_GUARD_OFF_PERCENT").unwrap_or(96).clamp(50, 100);
+        let room = number("VICTORY_FG_GUARD_ROOM_MB").unwrap_or(1800);
+        (on, off, room)
+    })
+}
+
+/// What the guard decides from the card's memory: `Some(true)` frame generation off,
+/// `Some(false)` back on, `None` nothing to change. `held`: frames the guard holds back (0:
+/// none); `wanted`: what is asked now; `waited`, `wait`: seconds since it turned it off and
+/// at least to wait.
+fn guard_decides(budget: u64, used: u64, held: u32, wanted: u32, waited: u64, wait: u64, settings: (u64, u64)) -> Option<bool> {
+    let (off_percent, room_mb) = settings;
+    if budget == 0 {
+        return None;
+    }
+    if held == 0 {
+        (wanted != 0 && used.saturating_mul(100) >= budget.saturating_mul(off_percent)).then_some(true)
+    } else {
+        let room = used.saturating_add(room_mb << 20).saturating_mul(100) <= budget.saturating_mul(92);
+        (waited >= wait && room).then_some(false)
+    }
+}
+
+/// Looks at the card's memory every 30 presents and turns frame generation off or back on.
+fn guard_tick() {
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    if !CALLS.fetch_add(1, Relaxed).is_multiple_of(30) {
+        return;
+    }
+    let (on, off_percent, room_mb) = guard_settings();
+    if !on || !framegen_live() || (framegen_times() == 0 && FG_WANTED.load(Relaxed) == u32::MAX) {
+        return;
+    }
+    let Some([budget, used, ..]) = crate::host::host().and_then(|h| h.video_memory()) else { return };
+    let held = GUARD_HELD.load(Relaxed);
+    let wanted = match FG_WANTED.load(Relaxed) {
+        u32::MAX => framegen_times(),
+        n => n,
+    };
+    if held != 0 && wanted != 0 {
+        // The F1 menu turned it on meanwhile: its choice stands.
+        GUARD_HELD.store(0, Relaxed);
+        return;
+    }
+    let now = guard_clock();
+    let waited = now.saturating_sub(GUARD_AT.load(Relaxed)) / 1000;
+    let wait = GUARD_WAIT.load(Relaxed);
+    match guard_decides(budget, used, held, wanted, waited, wait, (off_percent, room_mb)) {
+        Some(true) => {
+            GUARD_HELD.store(wanted, Relaxed);
+            GUARD_AT.store(now, Relaxed);
+            FG_WANTED.store(0, Relaxed);
+            let times = GUARD_TIMES.fetch_add(1, Relaxed) + 1;
+            if times > 1 {
+                GUARD_WAIT.store((wait * 2).min(GUARD_WAIT_MOST), Relaxed);
+            }
+            tracing::warn!(
+                used_mb = used >> 20,
+                budget_mb = budget >> 20,
+                times,
+                back_after_s = GUARD_WAIT.load(Relaxed),
+                "VIctory Fire: the card's memory is nearly full: frame generation off for now (VICTORY_FG_GUARD=0: never)"
+            );
+        }
+        Some(false) => {
+            GUARD_HELD.store(0, Relaxed);
+            FG_WANTED.store(held, Relaxed);
+            tracing::info!(used_mb = used >> 20, budget_mb = budget >> 20, times = held, "VIctory Fire: room on the card again: frame generation back on");
+        }
+        None => {}
+    }
+}
+
+/// Whether the guard holds frame generation off now (for the stats panel).
+pub(crate) fn framegen_guarded() -> bool {
+    GUARD_HELD.load(Relaxed) != 0
 }
 
 /// Whether frame generation can be switched and changed while the title runs: it was planned
@@ -1963,6 +2076,8 @@ pub(crate) fn framegen_kind() -> Option<&'static str> {
 /// FSR 3 frame generation shows 2 for any of them), from the next present on.
 pub(crate) fn set_framegen(times: u32) {
     FG_WANTED.store(if times == 0 { 0 } else { times.clamp(2, 6) }, Relaxed);
+    // A choice of the player's: the guard over the card's memory holds nothing back any more.
+    GUARD_HELD.store(0, Relaxed);
     tracing::info!(times, kind = framegen_kind().unwrap_or("none"), "frame generation: asked from the settings menu");
 }
 
@@ -2336,7 +2451,7 @@ pub(crate) fn line(frames: f64) {
 
 #[cfg(test)]
 mod failing_tests {
-    use super::dlss_failing;
+    use super::{dlss_failing, guard_decides};
 
     #[test]
     fn dlss_is_given_up_only_when_nearly_every_upscaling_fails() {
@@ -2347,5 +2462,26 @@ mod failing_tests {
         assert!(!dlss_failing(89, 89));
         assert!(!dlss_failing(120, 1000));
         assert!(!dlss_failing(500, 600));
+    }
+
+    #[test]
+    fn fg_guard_turns_off_when_full_and_back_with_room() {
+        const MB: u64 = 1 << 20;
+        let budget = 5_200 * MB; // an RTX 4050 laptop's 6 GB
+        let settings = (96, 1_800);
+        // Room: nothing changes.
+        assert_eq!(guard_decides(budget, 4_000 * MB, 0, 2, 0, 30, settings), None);
+        // Full with frame generation on: off.
+        assert_eq!(guard_decides(budget, 5_050 * MB, 0, 2, 0, 30, settings), Some(true));
+        // Full but frame generation already off by the player: nothing.
+        assert_eq!(guard_decides(budget, 5_100 * MB, 0, 0, 0, 30, settings), None);
+        // Held: not back before the wait, however much room.
+        assert_eq!(guard_decides(budget, 2_000 * MB, 2, 0, 10, 30, settings), None);
+        // Held, waited, but not room for frame generation's 1.8 GB under 92 %: still off.
+        assert_eq!(guard_decides(budget, 3_200 * MB, 2, 0, 40, 30, settings), None);
+        // Held, waited, room: back on.
+        assert_eq!(guard_decides(budget, 2_900 * MB, 2, 0, 40, 30, settings), Some(false));
+        // Unknown budget: nothing.
+        assert_eq!(guard_decides(0, 1, 0, 2, 0, 30, settings), None);
     }
 }
